@@ -1,0 +1,85 @@
+name: Texturizer macOS DMG
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare GATX compatibility key
+        env:
+          TEXTURIZER_GATX_KEY: ${{ secrets.TEXTURIZER_GATX_KEY }}
+        run: python3 scripts/generate-gatx-key.py
+      - name: Build universal VST3 and AU
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch 8.0.8 https://github.com/juce-framework/JUCE.git "$RUNNER_TEMP/JUCE"
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            "-DJUCE_DIR=$RUNNER_TEMP/JUCE" "-DCMAKE_OSX_SYSROOT=$sdk" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' \
+            -DCMAKE_CXX_FLAGS=-ffp-contract=off
+          cmake --build build --parallel 4 --target Texturizer_VST3 Texturizer_AU
+      - name: Verify architectures, VST3 IDs and signatures
+        run: |
+          set -euo pipefail
+          base=build/Texturizer_artefacts/Release
+          manifest="$base/VST3/Texturizer.vst3/Contents/Resources/moduleinfo.json"
+          grep -F 'ABCDEF019182FAEB476C6B615478747A' "$manifest"
+          grep -F 'ABCDEF011234ABCD476C6B615478747A' "$manifest"
+          for plugin in "$base/VST3/Texturizer.vst3" "$base/AU/Texturizer.component"; do
+            exe=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$plugin/Contents/Info.plist")
+            lipo "$plugin/Contents/MacOS/$exe" -verify_arch arm64 x86_64
+            codesign --force --sign - "$plugin"
+            codesign --verify --strict "$plugin"
+          done
+      - name: Validate VST3 and AU
+        run: |
+          set -euo pipefail
+          export TEXTURIZER_TEXTURE_DIR="$RUNNER_TEMP/test-textures"
+          mkdir -p "$TEXTURIZER_TEXTURE_DIR"
+          python3 - <<'PY'
+          import math, os, struct, wave
+          from pathlib import Path
+          path = Path(os.environ["TEXTURIZER_TEXTURE_DIR"]) / "Test tone.wav"
+          with wave.open(str(path), "wb") as output:
+              output.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+              output.writeframes(b"".join(struct.pack("<h", int(9000 * math.sin(2 * math.pi * 220 * i / 44100))) for i in range(44100)))
+          PY
+          base="$PWD/build/Texturizer_artefacts/Release"
+          curl --fail --silent --show-error --location --retry 3 https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip -o "$RUNNER_TEMP/pluginval.zip"
+          ditto -x -k "$RUNNER_TEMP/pluginval.zip" "$RUNNER_TEMP/pluginval"
+          "$RUNNER_TEMP/pluginval/pluginval.app/Contents/MacOS/pluginval" --strictness-level 10 --validate-in-process --validate "$base/VST3/Texturizer.vst3"
+          sudo mkdir -p /Library/Audio/Plug-Ins/Components
+          sudo ditto "$base/AU/Texturizer.component" /Library/Audio/Plug-Ins/Components/Texturizer.component
+          killall AudioComponentRegistrar 2>/dev/null || true
+          for attempt in 1 2 3 4 5 6; do
+            listing="$(auval -a)"
+            if grep -Eq '^aufx[[:space:]]+Txtz[[:space:]]+Glka[[:space:]]' <<< "$listing"; then break; fi
+            sleep 2
+          done
+          auval -v aufx Txtz Glka
+      - name: Package and verify DMG
+        run: |
+          set -euo pipefail
+          base=build/Texturizer_artefacts/Release
+          mkdir -p payload/Library/Audio/Plug-Ins/{VST3,Components} disk
+          ditto "$base/VST3/Texturizer.vst3" "payload/Library/Audio/Plug-Ins/VST3/Texturizer.vst3"
+          ditto "$base/AU/Texturizer.component" "payload/Library/Audio/Plug-Ins/Components/Texturizer.component"
+          codesign --verify --strict "payload/Library/Audio/Plug-Ins/VST3/Texturizer.vst3"
+          codesign --verify --strict "payload/Library/Audio/Plug-Ins/Components/Texturizer.component"
+          pkgbuild --root payload --identifier com.glinkiaudio.texturizer.installer --version 7.0.0 --install-location / "disk/Install Texturizer.pkg"
+          hdiutil create -volname Texturizer -srcfolder disk -format UDZO Texturizer-7.0.0-macOS.dmg
+          hdiutil verify Texturizer-7.0.0-macOS.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Texturizer-7.0.0-macOS
+          path: Texturizer-7.0.0-macOS.dmg
+          if-no-files-found: error
