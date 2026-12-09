@@ -15,20 +15,23 @@ Colour spectrumColour(float p)
 
 namespace fonts {
 static Typeface::Ptr tf(const char* data, int size) { return Typeface::createSystemTypefaceFor(data, (size_t) size); }
-static Typeface::Ptr& get(int which)
-{
-    static Typeface::Ptr t[6];
-    if (t[0] == nullptr) {
-        t[0] = tf(BinaryData::CormorantGaramondSemiBold_ttf, BinaryData::CormorantGaramondSemiBold_ttfSize);
-        t[1] = tf(BinaryData::CormorantGaramondMediumItalic_ttf, BinaryData::CormorantGaramondMediumItalic_ttfSize);
-        t[2] = tf(BinaryData::JosefinSansRegular_ttf, BinaryData::JosefinSansRegular_ttfSize);
-        t[3] = tf(BinaryData::JosefinSansSemiBold_ttf, BinaryData::JosefinSansSemiBold_ttfSize);
-        t[4] = tf(BinaryData::DMMonoRegular_ttf, BinaryData::DMMonoRegular_ttfSize);
-        t[5] = tf(BinaryData::DMMonoMedium_ttf, BinaryData::DMMonoMedium_ttfSize);
+TypefaceCache::TypefaceCache()
+    : faces {
+        tf(BinaryData::CormorantGaramondSemiBold_ttf, BinaryData::CormorantGaramondSemiBold_ttfSize),
+        tf(BinaryData::CormorantGaramondMediumItalic_ttf, BinaryData::CormorantGaramondMediumItalic_ttfSize),
+        tf(BinaryData::JosefinSansRegular_ttf, BinaryData::JosefinSansRegular_ttfSize),
+        tf(BinaryData::JosefinSansSemiBold_ttf, BinaryData::JosefinSansSemiBold_ttfSize),
+        tf(BinaryData::DMMonoRegular_ttf, BinaryData::DMMonoRegular_ttfSize),
+        tf(BinaryData::DMMonoMedium_ttf, BinaryData::DMMonoMedium_ttfSize)
     }
-    return t[which];
+{
 }
-static Font make(int which, float h) { return Font(FontOptions(get(which)).withHeight(h)); }
+
+static Font make(int which, float h)
+{
+    const SharedResourcePointer<TypefaceCache> cache;
+    return Font(FontOptions(cache->faces[which]).withHeight(h));
+}
 Font serif(float h) { return make(0, h); }
 Font serifItalic(float h) { return make(1, h); }
 Font sans(float h, bool bold) { return make(bold ? 3 : 2, h); }

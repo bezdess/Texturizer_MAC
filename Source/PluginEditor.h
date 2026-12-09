@@ -52,6 +52,8 @@ private:
     void refreshTextureList();
 
     TexturizerProcessor& proc;
+    // Release the shared typefaces when the final editor closes.
+    juce::SharedResourcePointer<th::fonts::TypefaceCache> typefaces;
     th::LookAndFeel lnf;
     juce::TooltipWindow tips { this, 600 };
     Content content;

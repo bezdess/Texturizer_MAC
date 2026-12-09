@@ -15,6 +15,11 @@ namespace th {
     juce::Colour spectrumColour(float pos01);
 
     namespace fonts {
+        struct TypefaceCache {
+            TypefaceCache();
+            juce::Typeface::Ptr faces[6];
+        };
+
         juce::Font serif(float h);           // Cormorant Garamond SemiBold
         juce::Font serifItalic(float h);     // Cormorant Garamond Medium Italic
         juce::Font sans(float h, bool bold = false);   // Josefin Sans (labels, small caps)

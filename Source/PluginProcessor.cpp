@@ -5,6 +5,25 @@
 
 using namespace juce;
 
+namespace {
+class ResonanceParameter final : public AudioParameterInt {
+public:
+    explicit ResonanceParameter(const ParameterID& id)
+        : AudioParameterInt(id, "Resonance", 0, 1, 0, AudioParameterIntAttributes()
+            .withStringFromValueFunction([](int value, int) { return value != 0 ? TRANS("On") : TRANS("Off"); })
+            .withValueFromStringFunction([](const String& text) {
+                const auto value = text.toLowerCase();
+                if (value == TRANS("on") || value == TRANS("yes") || value == TRANS("true")) return 1;
+                if (value == TRANS("off") || value == TRANS("no") || value == TRANS("false")) return 0;
+                return value.getIntValue() != 0 ? 1 : 0;
+            }))
+    {
+    }
+
+    bool isBoolean() const override { return true; }
+};
+}
+
 static String dbText(float v, int dec = 1) { return v <= -59.9f ? String("-inf dB") : String(v, dec) + " dB"; }
 
 AudioProcessorValueTreeState::ParameterLayout TexturizerProcessor::createLayout(TexturizerProcessor* self)
@@ -25,7 +44,7 @@ AudioProcessorValueTreeState::ParameterLayout TexturizerProcessor::createLayout(
     v.push_back(std::make_unique<P>(ParameterID { ids::cutoff, ver }, "Cutoff", NormalisableRange<float>(20.f, 20000.f, 0.f, 0.25f), 8000.f,
         A().withStringFromValueFunction([](float x, int) { return x >= 1000.f ? String(x * 0.001f, 2) + " kHz" : String(x, 1) + " Hz"; })
            .withValueFromStringFunction([](const String& s) { float f = s.getFloatValue(); return s.containsIgnoreCase("k") ? f * 1000.f : f; })));
-    v.push_back(std::make_unique<AudioParameterBool>(ParameterID { ids::resOn, ver }, "Resonance", false));
+    v.push_back(std::make_unique<ResonanceParameter>(ParameterID { ids::resOn, ver }));
     v.push_back(std::make_unique<P>(ParameterID { ids::resAmt, ver }, "Resonance Amount", NormalisableRange<float>(0.f, 100.f, 0.1f), 30.f,
         A().withStringFromValueFunction([](float x, int) { return String(x, 0) + " %"; })));
     v.push_back(std::make_unique<P>(ParameterID { ids::bpWidth, ver }, "BP Width", NormalisableRange<float>(0.5f, 6.f, 0.01f), 2.5f,
